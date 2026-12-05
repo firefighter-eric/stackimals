@@ -40,6 +40,8 @@ describe('interface localization', () => {
     expect(english.chooseAnimalBody(15)).toContain('different animal');
     expect(english.humanWinnerEyebrow).toBe('TOWER MASTER');
     expect(english.aiWinnerEyebrow).toBe('GOOD TRY');
-    expect(english.viewAllAnimals(15)).toContain('15');
+    expect(english.viewAnimalGuide(15)).toContain('15');
+    expect(chinese.soundEffectsOff).toBe('已静音');
+    expect(english.soundEffectsOff).toBe('Muted');
   });
 });
