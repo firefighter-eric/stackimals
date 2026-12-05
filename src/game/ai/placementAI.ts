@@ -1,6 +1,6 @@
 import type { AABB, AnimalId, HorizontalSpan, StackBodySnapshot } from '../core/types';
 import { SeededRandom, type RandomSeed } from '../core/prng';
-import { getAnimalDefinition } from '../data/animals';
+import { getAnimalDefinition, getPhysicsCollision } from '../data/animals';
 
 const EPSILON = 1e-6;
 
@@ -55,6 +55,9 @@ export function shouldSwapAIAnimal(
 interface Candidate {
   readonly x: number;
   readonly angle: number;
+  readonly minXOffset: number;
+  readonly maxXOffset: number;
+  readonly centroidOffsetX: number;
   readonly width: number;
   readonly height: number;
 }
@@ -181,6 +184,52 @@ export function rotatedDisplaySize(animalId: AnimalId, angleDeg: number): { widt
   };
 }
 
+interface RotatedCollisionMetrics {
+  readonly minXOffset: number;
+  readonly maxXOffset: number;
+  readonly centroidOffsetX: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function rotatedCollisionMetrics(animalId: AnimalId, angleDeg: number): RotatedCollisionMetrics {
+  const animal = getAnimalDefinition(animalId);
+  const shape = getPhysicsCollision(animal);
+  const radians = angleDeg * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const halfWidth = animal.display.width / 2;
+  const halfHeight = animal.display.height / 2;
+
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const point of shape.outline) {
+    const relativeX = point.x - halfWidth;
+    const relativeY = point.y - halfHeight;
+    const rotatedX = relativeX * cosine - relativeY * sine;
+    const rotatedY = relativeX * sine + relativeY * cosine;
+    minX = Math.min(minX, rotatedX);
+    maxX = Math.max(maxX, rotatedX);
+    minY = Math.min(minY, rotatedY);
+    maxY = Math.max(maxY, rotatedY);
+  }
+
+  const centroidRelX = shape.textureOrigin.x * animal.display.width - halfWidth;
+  const centroidRelY = shape.textureOrigin.y * animal.display.height - halfHeight;
+  const centroidOffsetX = centroidRelX * cosine - centroidRelY * sine;
+
+  return {
+    minXOffset: minX,
+    maxXOffset: maxX,
+    centroidOffsetX,
+    width: maxX - minX,
+    height: maxY - minY,
+  };
+}
+
 function overlapLength(footprint: HorizontalSpan, spans: readonly HorizontalSpan[]): number {
   return spans.reduce((total, span) => (
     total + Math.max(0, Math.min(footprint.maxX, span.maxX) - Math.max(footprint.minX, span.minX))
@@ -197,19 +246,22 @@ function candidateScore(
   orientationWeight: number,
   random: SeededRandom,
 ): { score: number; supportRatio: number } {
-  const halfWidth = candidate.width / 2;
-  const footprint = { minX: candidate.x - halfWidth, maxX: candidate.x + halfWidth };
-  const supportRatio = clamp(overlapLength(footprint, analysis.supportSpans) / candidate.width, 0, 1);
-  const supportDistance = Math.abs(candidate.x - analysis.supportCenterX);
+  const footprint = {
+    minX: candidate.x + candidate.minXOffset,
+    maxX: candidate.x + candidate.maxXOffset,
+  };
+  const bodyCenterX = candidate.x + candidate.centroidOffsetX;
+  const supportRatio = clamp(overlapLength(footprint, analysis.supportSpans) / Math.max(candidate.width, 1), 0, 1);
+  const supportDistance = Math.abs(bodyCenterX - analysis.supportCenterX);
   const supportScale = Math.max(candidate.width, ...analysis.supportSpans.map(width));
   const supportCenterScore = 1 - clamp(supportDistance / Math.max(supportScale, 1), 0, 1);
 
   const towerScale = Math.max(width(platform), candidate.width);
-  const towerCenterScore = 1 - clamp(Math.abs(candidate.x - analysis.towerCenterX) / towerScale, 0, 1);
+  const towerCenterScore = 1 - clamp(Math.abs(bodyCenterX - analysis.towerCenterX) / towerScale, 0, 1);
   const projectedMass = analysis.massProxy + animalArea;
   const projectedCenter = projectedMass > 0
-    ? (analysis.towerCenterX * analysis.massProxy + candidate.x * animalArea) / projectedMass
-    : candidate.x;
+    ? (analysis.towerCenterX * analysis.massProxy + bodyCenterX * animalArea) / projectedMass
+    : bodyCenterX;
   const halfPlatform = width(platform) / 2;
   const balanceScore = 1 - clamp(Math.abs(projectedCenter - center(platform)) / Math.max(halfPlatform, 1), 0, 1);
   const broadSideScore = candidate.width / Math.max(candidate.width, candidate.height);
@@ -271,17 +323,25 @@ export function chooseAIPlacement(
 
   const candidates: Candidate[] = [];
   for (const angle of animal.allowedAngles) {
-    const size = rotatedDisplaySize(context.animalId, angle);
-    const legalMin = playfield.minX + size.width / 2;
-    const legalMax = playfield.maxX - size.width / 2;
+    const metrics = rotatedCollisionMetrics(context.animalId, angle);
+    const legalMin = playfield.minX - metrics.minXOffset;
+    const legalMax = playfield.maxX - metrics.maxXOffset;
     if (legalMin > legalMax + EPSILON) {
       continue;
     }
 
     for (const anchor of xAnchors) {
-      const x = clamp(anchor, legalMin, legalMax);
+      const x = clamp(anchor - metrics.centroidOffsetX, legalMin, legalMax);
       if (!candidates.some((candidate) => candidate.angle === angle && Math.abs(candidate.x - x) < 0.2)) {
-        candidates.push({ x, angle, width: size.width, height: size.height });
+        candidates.push({
+          x,
+          angle,
+          minXOffset: metrics.minXOffset,
+          maxXOffset: metrics.maxXOffset,
+          centroidOffsetX: metrics.centroidOffsetX,
+          width: metrics.width,
+          height: metrics.height,
+        });
       }
     }
   }

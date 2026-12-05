@@ -46,4 +46,18 @@ describe('GameAudio resilience', () => {
     const blockedAudio = new GameAudio();
     expect(() => blockedAudio.play('settle')).not.toThrow();
   });
+
+  it('skips creating an AudioContext or playing tones while muted', () => {
+    const construct = vi.fn();
+    vi.stubGlobal('AudioContext', class {
+      constructor() {
+        construct();
+      }
+    });
+    const audio = new GameAudio();
+    audio.setMuted(true);
+    expect(audio.isMuted()).toBe(true);
+    audio.play('drop');
+    expect(construct).not.toHaveBeenCalled();
+  });
 });

@@ -293,6 +293,11 @@ export class StackimalsScene extends Phaser.Scene {
       return;
     }
 
+    if (command.type === 'setMuted') {
+      this.audio.setMuted(command.muted);
+      return;
+    }
+
     if (command.type === 'setLanguage') {
       this.language = command.language;
       this.publish();
