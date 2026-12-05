@@ -1,7 +1,13 @@
 import Phaser from 'phaser';
 import type {} from '../testApi';
 import { shouldSwapAIAnimal, StackingAI } from '../ai';
-import { SeededAnimalQueue, StabilityDetector, resolveFallOutcome } from '../core';
+import {
+  SeededAnimalQueue,
+  StabilityDetector,
+  canActorAim,
+  isOutOfPlay,
+  resolveFallOutcome,
+} from '../core';
 import type { Actor, AnimalId, GameLanguage, MatchPhase, StackBodySnapshot } from '../core';
 import {
   ANIMALS,
@@ -16,6 +22,7 @@ import type { AnimalDefinition, AnimalRole } from '../data/animals';
 import type { GameCommand, GamePauseReason, GamePhase, GameSnapshot } from '../../ui/gameBridge';
 import { getAnimalPreview } from '../../ui/gameBridge';
 import { GameAudio } from '../audio/GameAudio';
+import { computePreviewAimY, rotatedCollisionBounds } from '../core/previewLayout';
 import { fitStageViewport } from '../core/stageViewport';
 
 const GAME_WIDTH = 390;
@@ -24,13 +31,10 @@ const PLATFORM_X = GAME_WIDTH / 2;
 const PLATFORM_Y = 548;
 const PLATFORM_WIDTH = 294;
 const PLATFORM_BODY_HEIGHT = 24;
-const AIM_Y = 96;
-// Keep tall and rotated animals below the stage status pill as well as inside
-// the canvas. The value is in the scene's fixed 390x620 coordinate space.
-const AIM_TOP_CLEARANCE = 52;
 const DANGER_Y = 151;
 const PLAYFIELD_MIN_X = 34;
 const PLAYFIELD_MAX_X = GAME_WIDTH - 34;
+const HORIZONTAL_FALL_MARGIN = 70;
 const FALL_BOUNDARY_Y = GAME_HEIGHT + 75;
 const MOVE_SPEED = 150;
 const ROTATION_SPEED = 105;
@@ -91,47 +95,25 @@ function normalizeAngle(value: number): number {
   return normalized === -180 ? 180 : normalized;
 }
 
-function rotatedCollisionXBounds(
-  definition: AnimalDefinition,
-  angleDeg: number,
-): { minX: number; maxX: number } {
-  const radians = Phaser.Math.DegToRad(angleDeg);
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  const originX = definition.display.width / 2;
-  const originY = definition.display.height / 2;
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-
-  for (const point of definition.collision.outline) {
-    const relativeX = point.x - originX;
-    const relativeY = point.y - originY;
-    const rotatedX = relativeX * cosine - relativeY * sine;
-    minX = Math.min(minX, rotatedX);
-    maxX = Math.max(maxX, rotatedX);
+function resolveInitialSeedBase(): string {
+  if (typeof window !== 'undefined') {
+    const querySeed = new URLSearchParams(window.location.search).get('seed')?.trim();
+    if (querySeed) {
+      return querySeed;
+    }
   }
 
-  return { minX, maxX };
-}
+  if (import.meta.env.DEV || import.meta.env.VITE_ENABLE_TEST_API === 'true') {
+    return 'stackimals';
+  }
 
-function maximumVisibleRotationRadius(definition: AnimalDefinition): number {
-  const originX = definition.display.width / 2;
-  const originY = definition.display.height / 2;
-  const { minX, minY, maxX, maxY } = definition.collision.alphaBounds;
-  const corners = [
-    { x: minX, y: minY },
-    { x: maxX, y: minY },
-    { x: maxX, y: maxY },
-    { x: minX, y: maxY },
-  ];
-  return Math.max(...corners.map((point) => Math.hypot(
-    point.x - originX,
-    point.y - originY,
-  )));
-}
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buffer = new Uint32Array(2);
+    crypto.getRandomValues(buffer);
+    return `stackimals-${buffer[0]!.toString(36)}-${buffer[1]!.toString(36)}`;
+  }
 
-function previewAimY(definition: AnimalDefinition): number {
-  return Math.max(AIM_Y, AIM_TOP_CLEARANCE + maximumVisibleRotationRadius(definition));
+  return `stackimals-${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
 }
 
 function collisionOriginFromPreviewCenter(
@@ -158,6 +140,7 @@ function collisionOriginFromPreviewCenter(
 export class StackimalsScene extends Phaser.Scene {
   private readonly hooks: SceneHooks;
   private readonly audio = new GameAudio();
+  private readonly seedBase = resolveInitialSeedBase();
   private playerQueue = new SeededAnimalQueue('stackimals-player');
   private aiQueue = new SeededAnimalQueue('stackimals-ai');
   private ai = new StackingAI('stackimals-milo');
@@ -246,6 +229,13 @@ export class StackimalsScene extends Phaser.Scene {
   }
 
   private fitCameraToStage(viewportWidth: number, viewportHeight: number): void {
+    if (
+      !Number.isFinite(viewportWidth) || viewportWidth <= 0
+      || !Number.isFinite(viewportHeight) || viewportHeight <= 0
+    ) {
+      return;
+    }
+
     const fit = fitStageViewport(
       { width: viewportWidth, height: viewportHeight },
       { width: GAME_WIDTH, height: GAME_HEIGHT },
@@ -253,6 +243,18 @@ export class StackimalsScene extends Phaser.Scene {
     this.cameras.main
       .setZoom(fit.zoom)
       .centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  }
+
+  private currentTowerTopY(): number | null {
+    if (this.records.length === 0) {
+      return null;
+    }
+
+    let topY = Number.POSITIVE_INFINITY;
+    for (const record of this.records) {
+      topY = Math.min(topY, record.body.bounds.min.y);
+    }
+    return Number.isFinite(topY) ? topY : null;
   }
 
   update(_time: number, delta: number): void {
@@ -264,7 +266,7 @@ export class StackimalsScene extends Phaser.Scene {
       return;
     }
 
-    if (this.phase === 'aiming' && this.actor === 'player' && this.preview !== null) {
+    if (canActorAim(this.phase, 'player', this.actor) && this.preview !== null) {
       const frameDelta = Math.min(delta, 34);
       const moveDirection = Number(this.moveRight) - Number(this.moveLeft);
       if (moveDirection !== 0) {
@@ -312,7 +314,7 @@ export class StackimalsScene extends Phaser.Scene {
       return;
     }
 
-    if (this.paused || this.phase !== 'aiming' || this.actor !== 'player') {
+    if (this.paused || !canActorAim(this.phase, 'player', this.actor)) {
       return;
     }
 
@@ -357,9 +359,9 @@ export class StackimalsScene extends Phaser.Scene {
   private resetMatchState(): void {
     this.generation += 1;
     this.cancelAiWork();
-    this.playerQueue = new SeededAnimalQueue(`stackimals-player-${this.generation}`);
-    this.aiQueue = new SeededAnimalQueue(`stackimals-ai-${this.generation}`);
-    this.ai = new StackingAI(`stackimals-milo-${this.generation}`);
+    this.playerQueue = new SeededAnimalQueue(`${this.seedBase}-player-${this.generation}`);
+    this.aiQueue = new SeededAnimalQueue(`${this.seedBase}-ai-${this.generation}`);
+    this.ai = new StackingAI(`${this.seedBase}-milo-${this.generation}`);
     this.stability = new StabilityDetector();
     this.records = [];
     this.preview = null;
@@ -428,7 +430,7 @@ export class StackimalsScene extends Phaser.Scene {
   }
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
-    if (this.phase !== 'aiming' || this.actor !== 'player' || this.paused || this.preview === null) {
+    if (!canActorAim(this.phase, 'player', this.actor) || this.paused || this.preview === null) {
       return;
     }
     this.audio.unlock();
@@ -437,7 +439,7 @@ export class StackimalsScene extends Phaser.Scene {
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (!this.paused && this.phase === 'aiming' && this.actor === 'player'
+    if (!this.paused && canActorAim(this.phase, 'player', this.actor)
       && this.dragPointerId === pointer.id && pointer.isDown && this.preview !== null) {
       this.setPreviewX(pointer.worldX);
     }
@@ -472,7 +474,11 @@ export class StackimalsScene extends Phaser.Scene {
   private replacePreview(actor: Actor, targetX: number): void {
     this.preview?.destroy();
     const definition = getAnimalDefinition(this.currentAnimal);
-    this.preview = this.add.image(PLATFORM_X, previewAimY(definition), definition.assetKey)
+    this.preview = this.add.image(
+      PLATFORM_X,
+      computePreviewAimY(definition, 0, this.currentTowerTopY()),
+      definition.assetKey,
+    )
       .setScale(definition.displayScale)
       .setOrigin(0.5, 0.5)
       .setDepth(9);
@@ -551,7 +557,7 @@ export class StackimalsScene extends Phaser.Scene {
       this.aiTween = this.tweens.add({
         targets: target,
         x: decision.x,
-        y: previewAimY(definition),
+        y: computePreviewAimY(definition, decision.angle, this.currentTowerTopY()),
         angle: decision.angle,
         duration: 720,
         ease: 'Sine.easeInOut',
@@ -569,7 +575,7 @@ export class StackimalsScene extends Phaser.Scene {
       return;
     }
     const definition = getAnimalDefinition(this.currentAnimal);
-    const bounds = rotatedCollisionXBounds(definition, this.preview.angle);
+    const bounds = rotatedCollisionBounds(definition, this.preview.angle);
     const minimumX = PLAYFIELD_MIN_X - bounds.minX;
     const maximumX = PLAYFIELD_MAX_X - bounds.maxX;
     this.preview.x = minimumX <= maximumX
@@ -585,14 +591,13 @@ export class StackimalsScene extends Phaser.Scene {
       !this.guideLinesEnabled ||
       guide === null ||
       this.preview === null ||
-      this.actor !== 'player' ||
-      this.phase !== 'aiming'
+      !canActorAim(this.phase, 'player', this.actor)
     ) {
       return;
     }
 
     const definition = getAnimalDefinition(this.currentAnimal);
-    const bounds = rotatedCollisionXBounds(definition, this.preview.angle);
+    const bounds = rotatedCollisionBounds(definition, this.preview.angle);
     const footprintMinX = this.preview.x + bounds.minX;
     const footprintMaxX = this.preview.x + bounds.maxX;
     let landingY = PLATFORM_Y - PLATFORM_BODY_HEIGHT / 2;
@@ -622,7 +627,9 @@ export class StackimalsScene extends Phaser.Scene {
       return;
     }
     const angle = normalizeAngle(this.preview.angle + deltaAngle);
+    const definition = getAnimalDefinition(this.currentAnimal);
     this.preview.setAngle(angle);
+    this.preview.y = computePreviewAimY(definition, angle, this.currentTowerTopY());
     this.setPreviewX(this.preview.x);
   }
 
@@ -735,11 +742,17 @@ export class StackimalsScene extends Phaser.Scene {
   }
 
   private resolveFalls(): boolean {
+    const horizontalBounds = {
+      minX: -HORIZONTAL_FALL_MARGIN,
+      maxX: GAME_WIDTH + HORIZONTAL_FALL_MARGIN,
+    };
     const fallen = this.records.filter((record) => {
       const bounds = record.body.bounds;
-      return bounds.min.y > FALL_BOUNDARY_Y
-        || bounds.max.x < -70
-        || bounds.min.x > GAME_WIDTH + 70;
+      return isOutOfPlay(
+        { minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y },
+        FALL_BOUNDARY_Y,
+        horizontalBounds,
+      );
     });
 
     const outcome = resolveFallOutcome({
@@ -986,7 +999,7 @@ export class StackimalsScene extends Phaser.Scene {
       restart: () => this.restartMatch(),
       swap: () => this.swapCurrentAnimal(this.actor),
       place: (x, angle = 0) => {
-        if (this.phase === 'aiming' && this.actor === 'player' && this.preview !== null) {
+        if (canActorAim(this.phase, 'player', this.actor) && this.preview !== null) {
           this.preview.setAngle(normalizeAngle(angle));
           this.setPreviewX(x);
           this.dropCurrent();

@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
-import { createInitialGameSnapshot, type GameBridge, type GameCommand, type GameSnapshot } from '../ui/gameBridge';
+import {
+  createInitialGameSnapshot,
+  type GameBridge,
+  type GameCommand,
+  type GameLanguage,
+  type GameSnapshot,
+} from '../ui/gameBridge';
 import { renderScaleForDevicePixelRatio } from './core/renderResolution';
 import { WOOD_RUNNER, WOOD_SOLVER_ITERATIONS } from './data/woodPhysics';
 import { StackimalsScene, STACKIMALS_GAME_SIZE } from './scenes/StackimalsScene';
@@ -13,6 +19,9 @@ function configureHighDensityCanvasHost(container: HTMLElement): () => void {
 
   const update = () => {
     const stageBounds = stage.getBoundingClientRect();
+    if (stageBounds.width <= 0 || stageBounds.height <= 0) {
+      return;
+    }
     const renderScale = renderScaleForDevicePixelRatio(window.devicePixelRatio);
 
     container.style.width = `${stageBounds.width * renderScale}px`;
@@ -40,6 +49,7 @@ class PhaserGameBridge implements GameBridge {
   private scene: StackimalsScene | null = null;
   private queuedCommands: GameCommand[] = [];
   private dispose: (() => void) | null = null;
+  private language: GameLanguage = 'zh';
 
   mount(container: HTMLElement, publishSnapshot: (snapshot: GameSnapshot) => void): () => void {
     this.dispose?.();
@@ -64,7 +74,7 @@ class PhaserGameBridge implements GameBridge {
     const failAssets = () => {
       if (!active) return;
       cleanup();
-      publishSnapshot({ ...createInitialGameSnapshot('zh'), phase: 'error', error: 'assets' });
+      publishSnapshot({ ...createInitialGameSnapshot(this.language), phase: 'error', error: 'assets' });
     };
 
     try {
@@ -142,6 +152,9 @@ class PhaserGameBridge implements GameBridge {
   }
 
   dispatch(command: GameCommand): void {
+    if (command.type === 'setLanguage') {
+      this.language = command.language;
+    }
     if (this.scene === null) {
       this.queuedCommands.push(command);
       return;
