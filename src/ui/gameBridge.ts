@@ -1,4 +1,4 @@
-import { ANIMAL_IDS, type AnimalId, type GameLanguage } from '../game/core/types';
+import type { AnimalId, GameLanguage } from '../game/core/types';
 import { ANIMAL_CATALOG, getAnimalCopy } from '../game/data/animals';
 
 export type { AnimalId, GameLanguage };
@@ -75,10 +75,6 @@ export function getAnimalPreview(id: AnimalId, language: GameLanguage): AnimalPr
   };
 }
 
-export const ANIMALS = Object.fromEntries(ANIMAL_IDS.map((id) => (
-  [id, getAnimalPreview(id, 'zh')]
-))) as Record<AnimalId, AnimalPreview>;
-
 export function createInitialGameSnapshot(language: GameLanguage): GameSnapshot {
   return {
     language,
@@ -96,5 +92,3 @@ export function createInitialGameSnapshot(language: GameLanguage): GameSnapshot 
     winner: null,
   };
 }
-
-export const INITIAL_GAME_SNAPSHOT: GameSnapshot = createInitialGameSnapshot('zh');
