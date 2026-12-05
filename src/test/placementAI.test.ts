@@ -118,6 +118,31 @@ describe('chooseAIPlacement', () => {
       }
     }
   });
+
+  it('aligns asymmetric animal physical centroids over a narrow centered support', () => {
+    const cat = getAnimalDefinition('cat');
+    const shape = getPhysicsCollision(cat);
+    const supportCenter = 195;
+    const decision = chooseAIPlacement({
+      animalId: 'cat',
+      bodies: [{
+        id: 'narrow-post',
+        animalId: 'turtle',
+        owner: 'player',
+        aabb: { minX: supportCenter - 22, maxX: supportCenter + 22, minY: 400, maxY: 450 },
+        position: { x: supportCenter, y: 425 },
+        angle: 0,
+      }],
+      platform: { minX: 48, maxX: 342 },
+      playfield: { minX: 34, maxX: 356 },
+    }, 'asymmetric-cat');
+
+    const radians = decision.angle * Math.PI / 180;
+    const centroidRelX = shape.textureOrigin.x * cat.display.width - cat.display.width / 2;
+    const centroidRelY = shape.textureOrigin.y * cat.display.height - cat.display.height / 2;
+    const placedCentroidX = decision.x + centroidRelX * Math.cos(radians) - centroidRelY * Math.sin(radians);
+    expect(Math.abs(placedCentroidX - supportCenter)).toBeLessThan(8);
+  });
 });
 
 describe('AI animal swapping', () => {

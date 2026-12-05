@@ -51,7 +51,8 @@ export type GameCommand =
   | { type: 'resume'; reason?: GamePauseReason }
   | { type: 'restart' }
   | { type: 'setLanguage'; language: GameLanguage }
-  | { type: 'setGuideLines'; enabled: boolean };
+  | { type: 'setGuideLines'; enabled: boolean }
+  | { type: 'setMuted'; muted: boolean };
 
 export interface GameBridge {
   mount(

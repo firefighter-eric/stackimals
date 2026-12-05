@@ -12,6 +12,15 @@ const TONES: Record<ToneName, readonly number[]> = {
 /** Tiny synthesized sound layer so the game has feedback without stock audio. */
 export class GameAudio {
   private context: AudioContext | null = null;
+  private muted = false;
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
 
   unlock(): void {
     if (typeof AudioContext === 'undefined') {
@@ -32,6 +41,9 @@ export class GameAudio {
   }
 
   play(name: ToneName): void {
+    if (this.muted) {
+      return;
+    }
     this.unlock();
     const context = this.context;
     if (context === null || context.state !== 'running') {

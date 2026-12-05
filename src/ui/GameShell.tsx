@@ -6,7 +6,12 @@ import { GameHud } from './GameHud';
 import { GameModal } from './GameModal';
 import { GameDialog } from './GameDialog';
 import { useOrientationBlock } from './useOrientationBlock';
-import { readStoredGuideLines, storeGuideLines } from './gamePreferences';
+import {
+  readStoredGuideLines,
+  readStoredSoundMuted,
+  storeGuideLines,
+  storeSoundMuted,
+} from './gamePreferences';
 import { copyFor, readStoredLanguage, storeLanguage } from './i18n';
 import {
   opponentAnimalFor,
@@ -59,6 +64,7 @@ export function GameShell({ bridge }: GameShellProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [language, setLanguage] = useState<GameLanguage>(() => readStoredLanguage());
   const [guideLinesEnabled, setGuideLinesEnabled] = useState(() => readStoredGuideLines());
+  const [soundMuted, setSoundMuted] = useState(() => readStoredSoundMuted());
   const [playerAnimalId, setPlayerAnimalId] = useState<AnimalId>(() => readStoredPlayerAnimal());
   const initialSnapshotRef = useRef<GameSnapshot>(createInitialGameSnapshot(language));
   const snapshotRef = useRef<GameSnapshot>(initialSnapshotRef.current);
@@ -117,6 +123,11 @@ export function GameShell({ bridge }: GameShellProps) {
     storeGuideLines(guideLinesEnabled);
     bridge.dispatch({ type: 'setGuideLines', enabled: guideLinesEnabled });
   }, [bridge, guideLinesEnabled, engineGeneration]);
+
+  useEffect(() => {
+    storeSoundMuted(soundMuted);
+    bridge.dispatch({ type: 'setMuted', muted: soundMuted });
+  }, [bridge, soundMuted, engineGeneration]);
 
   useEffect(() => {
     bridge.dispatch({ type: orientationBlocked ? 'pause' : 'resume', reason: 'orientation' });
@@ -337,6 +348,7 @@ export function GameShell({ bridge }: GameShellProps) {
           animalRosterOpen={animalRosterOpen}
           language={language}
           guideLinesEnabled={guideLinesEnabled}
+          soundMuted={soundMuted}
           playerAnimalId={playerAnimalId}
           opponentAnimalId={opponentAnimal.id}
           onResume={resumeGame}
@@ -347,6 +359,7 @@ export function GameShell({ bridge }: GameShellProps) {
           onConfirmRestart={confirmRestart}
           onLanguageChange={setLanguage}
           onGuideLinesChange={setGuideLinesEnabled}
+          onSoundMutedChange={setSoundMuted}
           onPlayerAnimalChange={setPlayerAnimalId}
         />}
 

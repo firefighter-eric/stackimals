@@ -12,6 +12,7 @@ interface GameModalProps {
   animalRosterOpen: boolean;
   language: GameLanguage;
   guideLinesEnabled: boolean;
+  soundMuted: boolean;
   playerAnimalId: AnimalId;
   opponentAnimalId: AnimalId;
   onResume: () => void;
@@ -22,6 +23,7 @@ interface GameModalProps {
   onConfirmRestart: () => void;
   onLanguageChange: (language: GameLanguage) => void;
   onGuideLinesChange: (enabled: boolean) => void;
+  onSoundMutedChange: (muted: boolean) => void;
   onPlayerAnimalChange: (animal: AnimalId) => void;
 }
 
@@ -94,6 +96,7 @@ export function GameModal({
   animalRosterOpen,
   language,
   guideLinesEnabled,
+  soundMuted,
   playerAnimalId,
   opponentAnimalId,
   onResume,
@@ -104,6 +107,7 @@ export function GameModal({
   onConfirmRestart,
   onLanguageChange,
   onGuideLinesChange,
+  onSoundMutedChange,
   onPlayerAnimalChange,
 }: GameModalProps) {
   const copy = copyFor(language);
@@ -255,6 +259,23 @@ export function GameModal({
             onClick={() => onGuideLinesChange(!guideLinesEnabled)}
           >
             <span>{guideLinesEnabled ? copy.guideLinesOn : copy.guideLinesOff}</span>
+            <i aria-hidden="true" />
+          </button>
+        </div>
+        <div className="guide-setting">
+          <span className="guide-setting__copy">
+            <strong id="sound-setting-label">{copy.soundEffects}</strong>
+            <small>{copy.soundEffectsBody}</small>
+          </span>
+          <button
+            type="button"
+            className={`guide-setting__toggle${!soundMuted ? ' is-active' : ''}`}
+            role="switch"
+            aria-checked={!soundMuted}
+            aria-labelledby="sound-setting-label"
+            onClick={() => onSoundMutedChange(!soundMuted)}
+          >
+            <span>{soundMuted ? copy.soundEffectsOff : copy.soundEffectsOn}</span>
             <i aria-hidden="true" />
           </button>
         </div>
