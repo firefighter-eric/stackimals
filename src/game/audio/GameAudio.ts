@@ -14,12 +14,20 @@ export class GameAudio {
   private context: AudioContext | null = null;
 
   unlock(): void {
+    if (typeof AudioContext === 'undefined') {
+      return;
+    }
+
     if (this.context === null) {
-      this.context = new AudioContext();
+      try {
+        this.context = new AudioContext();
+      } catch {
+        return;
+      }
     }
 
     if (this.context.state === 'suspended') {
-      void this.context.resume();
+      void this.context.resume().catch(() => {});
     }
   }
 
@@ -30,29 +38,34 @@ export class GameAudio {
       return;
     }
 
-    const now = context.currentTime;
-    TONES[name].forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const start = now + index * 0.055;
-      const duration = name === 'win' || name === 'lose' ? 0.14 : 0.075;
+    try {
+      const now = context.currentTime;
+      TONES[name].forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const start = now + index * 0.055;
+        const duration = name === 'win' || name === 'lose' ? 0.14 : 0.075;
 
-      oscillator.type = name === 'lose' ? 'triangle' : 'sine';
-      oscillator.frequency.setValueAtTime(frequency, start);
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(70, frequency * 0.92), start + duration);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.055, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      oscillator.connect(gain).connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + duration + 0.02);
-    });
+        oscillator.type = name === 'lose' ? 'triangle' : 'sine';
+        oscillator.frequency.setValueAtTime(frequency, start);
+        oscillator.frequency.exponentialRampToValueAtTime(Math.max(70, frequency * 0.92), start + duration);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.055, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(gain).connect(context.destination);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.02);
+      });
+    } catch {
+      // Audio playback errors must never interrupt gameplay.
+    }
   }
 
   destroy(): void {
     if (this.context !== null) {
-      void this.context.close();
+      const context = this.context;
       this.context = null;
+      void context.close().catch(() => {});
     }
   }
 }

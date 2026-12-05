@@ -29,6 +29,8 @@ describe('interface localization', () => {
     expect(chinese.swapAnimalWithCount(3)).toContain('3');
     expect(chinese.chooseAnimal).toBe('选择我的动物');
     expect(chinese.chooseAnimalBody(15)).toContain('不同的动物');
+    expect(chinese.humanWinnerEyebrow).toBe('叠塔大师');
+    expect(chinese.aiWinnerEyebrow).toBe('差一点');
     expect(english.language).toBe('Language');
     expect(english.gameTitle).toBe('STACKIMALS');
     expect(english.guideLinesOn).toBe('On');
@@ -36,6 +38,8 @@ describe('interface localization', () => {
     expect(english.swapsRemaining(2)).toContain('2');
     expect(english.chooseAnimal).toBe('Choose My Animal');
     expect(english.chooseAnimalBody(15)).toContain('different animal');
+    expect(english.humanWinnerEyebrow).toBe('TOWER MASTER');
+    expect(english.aiWinnerEyebrow).toBe('GOOD TRY');
     expect(english.viewAllAnimals(15)).toContain('15');
   });
 });

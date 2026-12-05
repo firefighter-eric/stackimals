@@ -24,11 +24,13 @@ function HoldButton({ enabled, label, shortcut, onChange, children, move = false
     if (wasActive !== isActive) changeRef.current(isActive);
   };
   const release = () => {
+    if (activeInputs.current.size === 0) return;
     activeInputs.current.clear();
     changeRef.current(false);
   };
   useEffect(() => {
     const releaseAll = () => {
+      if (activeInputs.current.size === 0) return;
       activeInputs.current.clear();
       changeRef.current(false);
     };

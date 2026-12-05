@@ -75,14 +75,14 @@ function winnerCopy(winner: GameActor | null, language: GameLanguage) {
   const copy = copyFor(language);
   if (winner === 'human') {
     return {
-      eyebrow: 'TOWER MASTER',
+      eyebrow: copy.humanWinnerEyebrow,
       title: copy.humanWinnerTitle,
       body: copy.humanWinnerBody,
     };
   }
 
   return {
-    eyebrow: 'GOOD TRY',
+    eyebrow: copy.aiWinnerEyebrow,
     title: copy.aiWinnerTitle,
     body: copy.aiWinnerBody,
   };
@@ -324,7 +324,7 @@ export function GameModal({
       <h2 id="result-title">{winner.title}</h2>
       <p>{snapshot.message || winner.body}</p>
       <div className="result-score" aria-label={copy.scoreLabel(snapshot.scoreHuman, snapshot.scoreAi)}>
-        <span><small>YOU</small><strong>{snapshot.scoreHuman}</strong></span>
+        <span><small>{copy.you}</small><strong>{snapshot.scoreHuman}</strong></span>
         <i>—</i>
         <span><small>MILO</small><strong>{snapshot.scoreAi}</strong></span>
       </div>
